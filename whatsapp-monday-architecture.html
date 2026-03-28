@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>WhatsApp ↔ Monday.com Integration Architecture</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      min-height: 100vh;
+      padding: 40px 20px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+      color: #f0f4ff;
+    }
+    .subtitle {
+      text-align: center;
+      color: #94a3b8;
+      font-size: 0.9rem;
+      margin-bottom: 48px;
+    }
+
+    /* ── Legend ───────────────────────────────────────────── */
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 28px;
+      margin-bottom: 44px;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: #cbd5e1;
+    }
+    .legend-dot {
+      width: 14px; height: 14px;
+      border-radius: 50%;
+    }
+
+    /* ── Flow label banners ───────────────────────────────── */
+    .flow-section {
+      margin-bottom: 52px;
+    }
+    .flow-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 5px 16px;
+      border-radius: 20px;
+      margin-bottom: 24px;
+    }
+    .flow-label.inbound  { background: rgba(37,211,102,0.15); color: #25d366; border: 1px solid rgba(37,211,102,0.35); }
+    .flow-label.outbound { background: rgba(108,60,228,0.18); color: #a78bfa; border: 1px solid rgba(108,60,228,0.4); }
+
+    /* ── Node row ─────────────────────────────────────────── */
+    .flow-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 8px;
+    }
+
+    /* ── Nodes ────────────────────────────────────────────── */
+    .node {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      width: 130px;
+      min-height: 100px;
+      padding: 14px 10px;
+      border-radius: 14px;
+      border: 1.5px solid transparent;
+      flex-shrink: 0;
+    }
+    .node .icon {
+      font-size: 1.8rem;
+      margin-bottom: 8px;
+    }
+    .node .title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .node .sub {
+      font-size: 0.66rem;
+      margin-top: 4px;
+      opacity: 0.72;
+      line-height: 1.3;
+    }
+
+    /* Node colour themes */
+    .node.user     { background: rgba(37,211,102,0.10); border-color: rgba(37,211,102,0.45); }
+    .node.twilio   { background: rgba(242,47,70,0.12);  border-color: rgba(242,47,70,0.45);  }
+    .node.fn       { background: rgba(251,146,60,0.12); border-color: rgba(251,146,60,0.45); }
+    .node.monday   { background: rgba(108,60,228,0.14); border-color: rgba(108,60,228,0.50); }
+    .node.board    { background: rgba(56,189,248,0.11); border-color: rgba(56,189,248,0.45); }
+
+    /* ── Arrows ───────────────────────────────────────────── */
+    .arrow-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 72px;
+      flex-shrink: 0;
+    }
+    .arrow-line {
+      position: relative;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .arrow-svg {
+      width: 100%;
+      height: 30px;
+    }
+    .arrow-label {
+      font-size: 0.6rem;
+      text-align: center;
+      color: #94a3b8;
+      margin-top: 4px;
+      line-height: 1.35;
+      max-width: 68px;
+    }
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      font-size: 0.62rem;
+      font-weight: 800;
+      margin-bottom: 3px;
+      flex-shrink: 0;
+    }
+    .step-badge.inbound  { background: #25d366; color: #0f1117; }
+    .step-badge.outbound { background: #a78bfa; color: #0f1117; }
+
+    /* Arrow colours */
+    .arr-in  { stroke: #25d366; }
+    .arr-out { stroke: #a78bfa; }
+
+    /* ── Details cards ────────────────────────────────────── */
+    .details-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-top: 48px;
+    }
+    .detail-card {
+      background: #1e2330;
+      border-radius: 12px;
+      padding: 18px 20px;
+      border: 1px solid #2d3448;
+    }
+    .detail-card h3 {
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    .detail-card.inbound  h3 { color: #25d366; }
+    .detail-card.outbound h3 { color: #a78bfa; }
+    .detail-card.config   h3 { color: #60a5fa; }
+
+    .step-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .step-list li {
+      display: flex;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      align-items: flex-start;
+    }
+    .step-list li .num {
+      min-width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 0.65rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .detail-card.inbound  .num { background: rgba(37,211,102,0.2); color: #25d366; }
+    .detail-card.outbound .num { background: rgba(167,139,250,0.2); color: #a78bfa; }
+    .detail-card.config   .num { background: rgba(96,165,250,0.2); color: #60a5fa; }
+
+    code {
+      background: #2d3448;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      color: #f0abfc;
+    }
+
+    /* ── Divider ──────────────────────────────────────────── */
+    .divider {
+      border: none;
+      border-top: 1px solid #2d3448;
+      margin: 44px 0;
+    }
+
+    .container { max-width: 1000px; margin: 0 auto; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>WhatsApp ↔ Monday.com Integration</h1>
+  <p class="subtitle">Powered by Twilio Functions &amp; Monday.com Webhooks</p>
+
+  <!-- Legend -->
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:#25d366"></div> WhatsApp / User</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#f22f46"></div> Twilio Number</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#fb923c"></div> Twilio Function</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#a78bfa"></div> Monday.com API</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#38bdf8"></div> Monday Board</div>
+  </div>
+
+  <!-- ── INBOUND FLOW ─────────────────────────────────────── -->
+  <div class="flow-section">
+    <div class="flow-label inbound">&#8595; Inbound &nbsp;·&nbsp; WhatsApp → Monday</div>
+
+    <div class="flow-row">
+
+      <!-- User -->
+      <div class="node user">
+        <div class="icon">📱</div>
+        <div class="title">WhatsApp User</div>
+        <div class="sub">Customer sends message</div>
+      </div>
+
+      <!-- Arrow 1 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge inbound">1</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#25d366" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#25d366" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">WhatsApp message</div>
+        </div>
+      </div>
+
+      <!-- Twilio Number -->
+      <div class="node twilio">
+        <div class="icon">☎️</div>
+        <div class="title">Twilio Business Number</div>
+        <div class="sub">WhatsApp channel</div>
+      </div>
+
+      <!-- Arrow 2 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge inbound">2</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#25d366" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#25d366" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">Webhook trigger<br/>(body + from)</div>
+        </div>
+      </div>
+
+      <!-- Twilio Function inbound -->
+      <div class="node fn">
+        <div class="icon">⚡</div>
+        <div class="title">Twilio Function</div>
+        <div class="sub">inbound-handler<br/>/whatsapp-inbound</div>
+      </div>
+
+      <!-- Arrow 3 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge inbound">3</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#25d366" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#25d366" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">GraphQL<br/>createItem</div>
+        </div>
+      </div>
+
+      <!-- Monday API -->
+      <div class="node monday">
+        <div class="icon">🔌</div>
+        <div class="title">Monday.com API</div>
+        <div class="sub">GraphQL endpoint</div>
+      </div>
+
+      <!-- Arrow 4 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge inbound">4</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#25d366" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#25d366" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">New item created</div>
+        </div>
+      </div>
+
+      <!-- Monday Board -->
+      <div class="node board">
+        <div class="icon">📋</div>
+        <div class="title">Monday Board</div>
+        <div class="sub">Item with phone,<br/>message, status</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── OUTBOUND FLOW ────────────────────────────────────── -->
+  <div class="flow-section">
+    <div class="flow-label outbound">&#8593; Outbound &nbsp;·&nbsp; Monday → WhatsApp</div>
+
+    <div class="flow-row">
+
+      <!-- Monday Board -->
+      <div class="node board">
+        <div class="icon">📋</div>
+        <div class="title">Monday Board</div>
+        <div class="sub">Status column<br/>changes</div>
+      </div>
+
+      <!-- Arrow 5 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge outbound">5</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#a78bfa" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#a78bfa" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">Webhook fires<br/>(itemId + status)</div>
+        </div>
+      </div>
+
+      <!-- Twilio Function outbound -->
+      <div class="node fn">
+        <div class="icon">⚡</div>
+        <div class="title">Twilio Function</div>
+        <div class="sub">outbound-handler<br/>/monday-webhook</div>
+      </div>
+
+      <!-- Arrow 6 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge outbound">6</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#a78bfa" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#a78bfa" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">GraphQL query<br/>(fetch phone #)</div>
+        </div>
+      </div>
+
+      <!-- Monday API -->
+      <div class="node monday">
+        <div class="icon">🔌</div>
+        <div class="title">Monday.com API</div>
+        <div class="sub">Returns phone<br/>column value</div>
+      </div>
+
+      <!-- Arrow 7 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge outbound">7</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#a78bfa" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#a78bfa" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">Send WA message<br/>via Twilio API</div>
+        </div>
+      </div>
+
+      <!-- Twilio Number -->
+      <div class="node twilio">
+        <div class="icon">☎️</div>
+        <div class="title">Twilio Messaging API</div>
+        <div class="sub">Dispatches message</div>
+      </div>
+
+      <!-- Arrow 8 -->
+      <div class="arrow-wrap">
+        <div class="arrow-line">
+          <div class="step-badge outbound">8</div>
+          <svg class="arrow-svg" viewBox="0 0 72 30" fill="none">
+            <line x1="4" y1="15" x2="62" y2="15" stroke="#a78bfa" stroke-width="2"/>
+            <polyline points="56,9 64,15 56,21" stroke="#a78bfa" stroke-width="2" fill="none" stroke-linejoin="round"/>
+          </svg>
+          <div class="arrow-label">Status update<br/>delivered</div>
+        </div>
+      </div>
+
+      <!-- User -->
+      <div class="node user">
+        <div class="icon">📱</div>
+        <div class="title">WhatsApp User</div>
+        <div class="sub">Receives status<br/>notification</div>
+      </div>
+
+    </div>
+  </div>
+
+  <hr class="divider"/>
+
+  <!-- ── Detail cards ─────────────────────────────────────── -->
+  <div class="details-grid">
+
+    <div class="detail-card inbound">
+      <h3>Inbound Function Logic</h3>
+      <ul class="step-list">
+        <li><span class="num">1</span>Receive POST from Twilio: <code>Body</code>, <code>From</code>, <code>To</code></li>
+        <li><span class="num">2</span>Parse sender's WhatsApp number</li>
+        <li><span class="num">3</span>Call Monday GraphQL <code>createItem</code> mutation</li>
+        <li><span class="num">4</span>Store <code>phone</code>, <code>message</code>, timestamp as column values</li>
+        <li><span class="num">5</span>Return TwiML <code>&lt;Response/&gt;</code> (acknowledgement)</li>
+      </ul>
+    </div>
+
+    <div class="detail-card outbound">
+      <h3>Outbound Function Logic</h3>
+      <ul class="step-list">
+        <li><span class="num">1</span>Receive POST from Monday webhook: <code>itemId</code>, <code>columnId</code>, <code>value</code></li>
+        <li><span class="num">2</span>Query Monday API to fetch the <code>phone</code> column of the item</li>
+        <li><span class="num">3</span>Compose status message with new status label</li>
+        <li><span class="num">4</span>Call Twilio <code>messages.create</code> with <code>from: whatsapp:+...</code></li>
+        <li><span class="num">5</span>Return <code>200 OK</code> to Monday to confirm receipt</li>
+      </ul>
+    </div>
+
+    <div class="detail-card config">
+      <h3>Monday Board Columns</h3>
+      <ul class="step-list">
+        <li><span class="num">·</span><code>Phone Number</code> — text column, stores WhatsApp number</li>
+        <li><span class="num">·</span><code>Message</code> — long-text, original message body</li>
+        <li><span class="num">·</span><code>Status</code> — status column, triggers outbound webhook on change</li>
+        <li><span class="num">·</span><code>Received At</code> — date column, timestamp of inbound message</li>
+      </ul>
+      <br/>
+      <h3 style="margin-top:4px">Webhook Config</h3>
+      <ul class="step-list">
+        <li><span class="num">·</span>Monday Webhook event: <code>change_column_value</code></li>
+        <li><span class="num">·</span>Column filter: <code>Status</code> column only</li>
+        <li><span class="num">·</span>Target URL: Twilio Function <code>/monday-webhook</code></li>
+      </ul>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>
